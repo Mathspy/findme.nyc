@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Backup Discord server content</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script
+      src="https://unpkg.com/point-in-polygon-hao@1.2.4/dist/pointInPolygon.min.js"
+      integrity="sha256-fJ/htfj6Gvt/WPKwiGVLPM37J1VExNsaBbBg43D+kLo="
+      crossorigin="anonymous"
+    ></script>
+  </head>
+  <body>
+    <small>Your data never leaves your browser, this website runs entirely client side!</small>
+    <h1>You are in:</h1>
+    <h1 id="name"></h1>
+
+    <p id="error"></p>
+
+    <script>
+      const TIMEOUT = 10000;
+
+      const NAME_HEADER = document.querySelector("#name");
+      const ERROR_PARAGRAPH = document.querySelector("#error");
+
+      function current_location() {
+        return new Promise((resolve) =>
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({ success: true, position: pos }),
+            (error) => resolve({ success: false, error }),
+            { maximumAge: 5000, timeout: TIMEOUT, enableHighAccuracy: true }
+          )
+        );
+      }
+
+      function process_data(data) {
+        return data.features.map((feature) => ({
+          coordinates: feature.geometry.coordinates,
+          name: `${feature.properties.neighborhood}, ${feature.properties.borough}`,
+        }));
+      }
+
+      (async () => {
+        const response = await fetch("/data.json");
+        const data = await response.json();
+        const neighborhoods = process_data(data);
+
+        const location = await current_location();
+        if (!location.success) {
+          switch (location.error.code) {
+            case 1: {
+              ERROR_PARAGRAPH.innerHTML = `Error: Location permission denied. Your location data will never leave your browser!`;
+              return;
+            }
+            case 2: {
+              ERROR_PARAGRAPH.innerHTML = `Error: Location data not available. Maybe try again later?`;
+              return;
+            }
+            case 3: {
+              ERROR_PARAGRAPH.innerHTML = `Error: Timeout! Failed to fetch location data after ${
+                TIMEOUT / 1000
+              }s`;
+              return;
+            }
+            default: {
+              ERROR_PARAGRAPH.innerHTML = `Unknown error: ${location.error.message}`;
+              return;
+            }
+          }
+        }
+
+        const neighborhood = neighborhoods.find((neighborhood) =>
+          pointInPolygon(
+            [
+              location.position.coords.longitude,
+              location.position.coords.latitude,
+            ],
+            neighborhood.coordinates
+          )
+        );
+        if (!neighborhood) {
+          NAME_HEADER.innerHTML = "NOT in NYC. Come visit!!!";
+        } else {
+          NAME_HEADER.innerHTML = neighborhood.name;
+        }
+      })().catch((e) => {
+        console.error(e);
+        ERROR_PARAGRAPH.innerHTML = `Unexpected error: ${e}`;
+      });
+    </script>
+  </body>
+</html>
